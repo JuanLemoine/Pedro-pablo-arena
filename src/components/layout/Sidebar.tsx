@@ -1,5 +1,6 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { puedeAcceder } from '@/lib/roles';
 import { Button } from '@/components/ui/button';
 import {
   LayoutDashboard,
@@ -35,6 +36,10 @@ const Sidebar = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
+
+  const navVisible = navigation.filter(item =>
+    puedeAcceder(user?.rol ?? 'admin', item.href)
+  );
 
   const handleLogout = async () => {
     await logout();
@@ -95,7 +100,7 @@ const Sidebar = () => {
 
         {/* Navigation */}
         <nav className="flex-1 p-3 space-y-1">
-          {navigation.map((item) => (
+          {navVisible.map((item) => (
             <NavLink
               key={item.name}
               to={item.href}

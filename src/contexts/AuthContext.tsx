@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { EMAIL_ROLES } from '@/lib/roles';
 import type { Session } from '@supabase/supabase-js';
 
 interface AuthUser {
@@ -41,11 +42,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         
         if (session?.user) {
           // Usar directamente los datos de auth
+          const email = session.user.email || '';
           setUser({
             id: session.user.id,
-            email: session.user.email || '',
-            nombre: session.user.user_metadata?.nombre || session.user.email?.split('@')[0] || 'Usuario',
-            rol: 'vendedor'
+            email,
+            nombre: session.user.user_metadata?.nombre || email.split('@')[0] || 'Usuario',
+            rol: EMAIL_ROLES[email] ?? 'admin',
           });
         }
       } catch (error) {
@@ -60,13 +62,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Escuchar cambios de autenticación
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       setSession(session);
-      
+
       if (session?.user) {
+        const email = session.user.email || '';
         setUser({
           id: session.user.id,
-          email: session.user.email || '',
-          nombre: session.user.user_metadata?.nombre || session.user.email?.split('@')[0] || 'Usuario',
-          rol: 'vendedor'
+          email,
+          nombre: session.user.user_metadata?.nombre || email.split('@')[0] || 'Usuario',
+          rol: EMAIL_ROLES[email] ?? 'admin',
         });
       } else {
         setUser(null);
