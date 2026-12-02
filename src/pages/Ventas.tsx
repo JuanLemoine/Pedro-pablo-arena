@@ -22,7 +22,7 @@ import { ReciboInput } from '@/components/ReciboInput';
 import { MoneyInput } from '@/components/MoneyInput';
 import TableroTotales from '@/components/TableroTotales';
 
-type TipoTransaccion = 'Venta' | 'Donación' | 'Transferencia';
+type TipoTransaccion = 'Venta' | 'Donación' | 'Transferencia' | 'Cruce de Arena';
 
 interface VentaForm {
   fecha: Date;
@@ -432,6 +432,7 @@ const Ventas = () => {
                     <SelectItem value="Venta">Venta</SelectItem>
                     <SelectItem value="Donación">Donación</SelectItem>
                     <SelectItem value="Transferencia">Transferencia</SelectItem>
+                    <SelectItem value="Cruce de Arena">Cruce de Arena</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -788,6 +789,7 @@ const Ventas = () => {
                         <SelectItem value="Venta">Venta</SelectItem>
                         <SelectItem value="Donación">Donación</SelectItem>
                         <SelectItem value="Transferencia">Transferencia</SelectItem>
+                        <SelectItem value="Cruce de Arena">Cruce de Arena</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
