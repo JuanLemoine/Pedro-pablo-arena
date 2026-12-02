@@ -1,8 +1,9 @@
 import { useState, useCallback, useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
+import * as XLSX from 'xlsx';
 import {
-  Plus, Search, Trash2, Save, CalendarIcon, Loader2, Edit, X, Tag, AlertCircle,
+  Plus, Search, Trash2, Save, CalendarIcon, Loader2, Edit, X, Tag, AlertCircle, Download,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -469,6 +470,25 @@ const VentasAcopio = () => {
     setEditingId(null);
   };
 
+  const exportarExcel = () => {
+    const datos = filtered.map(v => ({
+      'Fecha': v.fecha,
+      'Sílice': v.silice,
+      'N° Recibo': v.recibo,
+      'Placa': v.placa,
+      'Cliente': (v as any).nombre_cliente || '',
+      'NIT': (v as any).nit_cliente || '',
+      'Cantidad m³': v.cantidad_m3,
+      'Valor Total': v.valor_total,
+      'Tipo': (v as any).tipo_transaccion || 'Venta',
+      'Banco': (v as any).banco || '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(datos);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Ventas Acopio');
+    XLSX.writeFile(wb, `ventas_acopio_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+  };
+
   const filtered = ventas.filter(v =>
     !searchTerm ||
     v.recibo.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -576,12 +596,18 @@ const VentasAcopio = () => {
               <CardTitle>Historial de ventas</CardTitle>
               <CardDescription>Todas las ventas registradas desde el acopio</CardDescription>
             </div>
-            {!showForm && (
-              <Button onClick={() => setShowForm(true)}>
-                <Plus className="h-4 w-4 mr-1" />
-                Nueva venta
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={exportarExcel} className="gap-2">
+                <Download className="h-4 w-4" />
+                Excel
               </Button>
-            )}
+              {!showForm && (
+                <Button onClick={() => setShowForm(true)}>
+                  <Plus className="h-4 w-4 mr-1" />
+                  Nueva venta
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">

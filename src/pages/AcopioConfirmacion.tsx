@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react';
 import { format, parseISO, isWithinInterval, startOfDay, endOfDay } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Check, X, Search, PackageCheck, Loader2, Pencil, CalendarIcon, FilterX } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { Check, X, Search, PackageCheck, Loader2, Pencil, CalendarIcon, FilterX, Download } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -106,6 +107,22 @@ const AcopioConfirmacion = () => {
   const pendientes = acopios.filter(a => !a.confirmado).length;
   const confirmados = acopios.filter(a => !!a.confirmado).length;
 
+  const exportarExcel = () => {
+    const datos = filtrados.map(a => ({
+      'Fecha': a.fecha,
+      'Fuente': a.fuente,
+      'Sílice': a.silice,
+      'Placa': a.placa,
+      'Viajes': a.cantidad_viajes,
+      'm³': CAPACIDAD_M3_ACOPIO * a.cantidad_viajes,
+      'Estado': a.confirmado ? 'Confirmado' : 'Pendiente',
+    }));
+    const ws = XLSX.utils.json_to_sheet(datos);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Confirmación Acopio');
+    XLSX.writeFile(wb, `confirmacion_acopio_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+  };
+
   if (error) {
     return (
       <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm text-destructive">
@@ -144,11 +161,19 @@ const AcopioConfirmacion = () => {
 
       <Card>
         <CardHeader>
-          <CardTitle>Registros de acopio</CardTitle>
-          <CardDescription>
-            Cada fila es un envío registrado. Usa el botón de la última columna para confirmar
-            que esa volqueta llegó con la cantidad indicada.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Registros de acopio</CardTitle>
+              <CardDescription>
+                Cada fila es un envío registrado. Usa el botón de la última columna para confirmar
+                que esa volqueta llegó con la cantidad indicada.
+              </CardDescription>
+            </div>
+            <Button variant="outline" onClick={exportarExcel} className="gap-2 shrink-0">
+              <Download className="h-4 w-4" />
+              Excel
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Filtros */}
