@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { format, parseISO } from 'date-fns';
+import { useState, useMemo } from 'react';
+import { format, parseISO, isWithinInterval, startOfDay, endOfDay } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Check, X, Search, PackageCheck, Loader2, Pencil } from 'lucide-react';
+import { Check, X, Search, PackageCheck, Loader2, Pencil, CalendarIcon, FilterX } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import { useAcopios, useConfirmarAcopio, useUpdateAcopio } from '@/hooks/useAcopios';
 import { CAPACIDAD_M3_ACOPIO } from '@/lib/volquetas';
@@ -21,6 +23,11 @@ const AcopioConfirmacion = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'pendiente' | 'confirmado'>('pendiente');
   const [filterSilice, setFilterSilice] = useState('all');
+  const [filterPlaca, setFilterPlaca] = useState('all');
+  const [filterFechaInicio, setFilterFechaInicio] = useState<Date | null>(null);
+  const [filterFechaFin, setFilterFechaFin] = useState<Date | null>(null);
+  const [calendarInicioOpen, setCalendarInicioOpen] = useState(false);
+  const [calendarFinOpen, setCalendarFinOpen] = useState(false);
   const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editandoViajes, setEditandoViajes] = useState('');
@@ -55,18 +62,45 @@ const AcopioConfirmacion = () => {
     );
   };
 
+  const placasDisponibles = useMemo(() => {
+    const set = new Set(acopios.map(a => a.placa));
+    return Array.from(set).sort();
+  }, [acopios]);
+
+  const hayFiltrosActivos = filterSilice !== 'all' || filterPlaca !== 'all' ||
+    filterFechaInicio !== null || filterFechaFin !== null || searchTerm !== '';
+
+  const limpiarFiltros = () => {
+    setSearchTerm('');
+    setFilterSilice('all');
+    setFilterPlaca('all');
+    setFilterFechaInicio(null);
+    setFilterFechaFin(null);
+  };
+
   const filtrados = acopios.filter(a => {
     const estadoOk =
       filtroEstado === 'todos' ||
       (filtroEstado === 'pendiente' && !a.confirmado) ||
       (filtroEstado === 'confirmado' && !!a.confirmado);
     const siliceOk = filterSilice === 'all' || a.silice === filterSilice;
+    const placaOk = filterPlaca === 'all' || a.placa === filterPlaca;
     const textOk =
       !searchTerm ||
       a.placa.toLowerCase().includes(searchTerm.toLowerCase()) ||
       a.fuente.toLowerCase().includes(searchTerm.toLowerCase()) ||
       a.silice.toLowerCase().includes(searchTerm.toLowerCase());
-    return estadoOk && siliceOk && textOk;
+    const fechaOk = (() => {
+      if (!filterFechaInicio && !filterFechaFin) return true;
+      if (!a.fecha) return false;
+      const fecha = parseISO(a.fecha);
+      if (filterFechaInicio && filterFechaFin)
+        return isWithinInterval(fecha, { start: startOfDay(filterFechaInicio), end: endOfDay(filterFechaFin) });
+      if (filterFechaInicio) return fecha >= startOfDay(filterFechaInicio);
+      if (filterFechaFin) return fecha <= endOfDay(filterFechaFin);
+      return true;
+    })();
+    return estadoOk && siliceOk && placaOk && textOk && fechaOk;
   });
 
   const pendientes = acopios.filter(a => !a.confirmado).length;
@@ -118,18 +152,21 @@ const AcopioConfirmacion = () => {
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Filtros */}
-          <div className="flex flex-wrap gap-3">
-            <div className="relative flex-1 min-w-48">
+          <div className="flex flex-wrap gap-2">
+            {/* Búsqueda texto */}
+            <div className="relative flex-1 min-w-44">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Buscar placa, fuente, sílice…"
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                className="pl-9"
+                className="pl-9 h-9"
               />
             </div>
+
+            {/* Estado */}
             <Select value={filtroEstado} onValueChange={v => setFiltroEstado(v as typeof filtroEstado)}>
-              <SelectTrigger className="w-40">
+              <SelectTrigger className="w-36 h-9">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -138,8 +175,10 @@ const AcopioConfirmacion = () => {
                 <SelectItem value="todos">Todos</SelectItem>
               </SelectContent>
             </Select>
+
+            {/* Tipo de arena */}
             <Select value={filterSilice} onValueChange={setFilterSilice}>
-              <SelectTrigger className="w-44">
+              <SelectTrigger className="w-44 h-9">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -149,6 +188,65 @@ const AcopioConfirmacion = () => {
                 <SelectItem value="Silice C - Arena Fina">Sílice C - Arena Fina</SelectItem>
               </SelectContent>
             </Select>
+
+            {/* Placa */}
+            <Select value={filterPlaca} onValueChange={setFilterPlaca}>
+              <SelectTrigger className="w-36 h-9">
+                <SelectValue placeholder="Placa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las placas</SelectItem>
+                {placasDisponibles.map(p => (
+                  <SelectItem key={p} value={p}>{p}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Fecha inicio */}
+            <Popover open={calendarInicioOpen} onOpenChange={setCalendarInicioOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className={cn('h-9 px-3 text-sm font-normal', !filterFechaInicio && 'text-muted-foreground')}>
+                  <CalendarIcon className="mr-2 h-3.5 w-3.5" />
+                  {filterFechaInicio ? format(filterFechaInicio, 'd MMM yyyy', { locale: es }) : 'Desde'}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0">
+                <Calendar
+                  mode="single"
+                  selected={filterFechaInicio ?? undefined}
+                  onSelect={d => { setFilterFechaInicio(d ?? null); setCalendarInicioOpen(false); }}
+                  locale={es}
+                  initialFocus
+                />
+              </PopoverContent>
+            </Popover>
+
+            {/* Fecha fin */}
+            <Popover open={calendarFinOpen} onOpenChange={setCalendarFinOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className={cn('h-9 px-3 text-sm font-normal', !filterFechaFin && 'text-muted-foreground')}>
+                  <CalendarIcon className="mr-2 h-3.5 w-3.5" />
+                  {filterFechaFin ? format(filterFechaFin, 'd MMM yyyy', { locale: es }) : 'Hasta'}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0">
+                <Calendar
+                  mode="single"
+                  selected={filterFechaFin ?? undefined}
+                  onSelect={d => { setFilterFechaFin(d ?? null); setCalendarFinOpen(false); }}
+                  locale={es}
+                  initialFocus
+                />
+              </PopoverContent>
+            </Popover>
+
+            {/* Limpiar filtros */}
+            {hayFiltrosActivos && (
+              <Button variant="ghost" size="sm" className="h-9 px-2 text-muted-foreground hover:text-foreground" onClick={limpiarFiltros}>
+                <FilterX className="h-4 w-4 mr-1" />
+                Limpiar
+              </Button>
+            )}
           </div>
 
           {isLoading ? (
