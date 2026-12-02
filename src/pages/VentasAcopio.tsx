@@ -181,36 +181,35 @@ const FilaVenta = ({
         {/* Nombre cliente con autocompletado */}
         <div className="space-y-1.5 relative">
           <Label className="text-xs font-semibold">Nombre cliente</Label>
-          <Popover open={clientePopoverOpen && clientesFiltrados.length > 0} onOpenChange={setClientePopoverOpen}>
-            <PopoverTrigger asChild>
-              <Input
-                placeholder="Nombre del cliente"
-                value={venta.nombreCliente}
-                onChange={e => { onChange(index, 'nombreCliente', e.target.value); setClientePopoverOpen(true); }}
-                onFocus={() => setClientePopoverOpen(true)}
-                className="h-9 text-sm"
-              />
-            </PopoverTrigger>
-            {clientesFiltrados.length > 0 && (
-              <PopoverContent className="p-1 w-72" align="start" onOpenAutoFocus={e => e.preventDefault()}>
-                {clientesFiltrados.map(c => (
-                  <button
-                    key={c.nombre}
-                    type="button"
-                    className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-accent flex justify-between gap-2"
-                    onClick={() => {
-                      onChange(index, 'nombreCliente', c.nombre);
-                      onChange(index, 'nitCliente', c.nit);
-                      setClientePopoverOpen(false);
-                    }}
-                  >
-                    <span>{c.nombre}</span>
-                    {c.nit && <span className="text-xs text-muted-foreground font-mono">{c.nit}</span>}
-                  </button>
-                ))}
-              </PopoverContent>
-            )}
-          </Popover>
+          <Input
+            placeholder="Nombre del cliente"
+            value={venta.nombreCliente}
+            autoComplete="off"
+            onChange={e => { onChange(index, 'nombreCliente', e.target.value); setClientePopoverOpen(true); }}
+            onFocus={() => setClientePopoverOpen(true)}
+            onBlur={() => setTimeout(() => setClientePopoverOpen(false), 150)}
+            className="h-9 text-sm"
+          />
+          {clientePopoverOpen && clientesFiltrados.length > 0 && (
+            <div className="absolute z-50 mt-1 w-full rounded-md border border-border bg-popover shadow-md">
+              {clientesFiltrados.map(c => (
+                <button
+                  key={c.nombre}
+                  type="button"
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-accent flex justify-between gap-2"
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => {
+                    onChange(index, 'nombreCliente', c.nombre);
+                    if (c.nit) onChange(index, 'nitCliente', c.nit);
+                    setClientePopoverOpen(false);
+                  }}
+                >
+                  <span>{c.nombre}</span>
+                  {c.nit && <span className="text-xs text-muted-foreground font-mono">{c.nit}</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* NIT */}
