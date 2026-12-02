@@ -1,6 +1,64 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
+/**
+ * Igual que buscarRecibo pero acotado a una fuente específica.
+ * Permite que el mismo N° de recibo exista en 'Mina' y en 'Acopio'.
+ */
+export const buscarReciboEnFuente = async (
+  recibo: string,
+  fuente: string,
+  ignorarId?: string | null
+): Promise<VentaConRecibo | null> => {
+  const valor = recibo.trim();
+  if (!valor) return null;
+
+  let query = supabase
+    .from('ventas')
+    .select('id, fecha, placa, silice, nombre_cliente, valor_total')
+    .eq('recibo', valor)
+    .eq('fuente', fuente)
+    .order('fecha', { ascending: false })
+    .limit(1);
+
+  if (ignorarId) query = query.neq('id', ignorarId);
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data?.[0] as VentaConRecibo) || null;
+};
+
+export const useVerificarReciboEnFuente = (
+  recibo: string,
+  fuente: string,
+  ignorarId?: string | null
+) => {
+  const [existente, setExistente] = useState<VentaConRecibo | null>(null);
+  const [verificando, setVerificando] = useState(false);
+
+  useEffect(() => {
+    const valor = recibo.trim();
+    if (!valor) { setExistente(null); setVerificando(false); return; }
+
+    setVerificando(true);
+    let cancelado = false;
+    const timer = setTimeout(async () => {
+      try {
+        const encontrada = await buscarReciboEnFuente(valor, fuente, ignorarId);
+        if (!cancelado) setExistente(encontrada);
+      } catch {
+        if (!cancelado) setExistente(null);
+      } finally {
+        if (!cancelado) setVerificando(false);
+      }
+    }, 400);
+
+    return () => { cancelado = true; clearTimeout(timer); };
+  }, [recibo, fuente, ignorarId]);
+
+  return { existente, verificando };
+};
+
 export interface VentaConRecibo {
   id: string;
   fecha: string;

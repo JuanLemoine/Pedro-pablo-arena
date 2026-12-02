@@ -1,8 +1,8 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
-  Plus, Search, Trash2, Save, CalendarIcon, Loader2, Edit, X, Tag,
+  Plus, Search, Trash2, Save, CalendarIcon, Loader2, Edit, X, Tag, AlertCircle,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -16,9 +16,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { ReciboInput } from '@/components/ReciboInput';
 import { MoneyInput } from '@/components/MoneyInput';
 import { formatearPlaca, validarPlaca } from '@/hooks/usePlacaCliente';
+import { useClientesInfo } from '@/hooks/usePlacaCliente';
+import { useVerificarReciboEnFuente } from '@/hooks/useRecibo';
 import {
   useVentasEnAcopio,
   useCreateVentaAcopio,
@@ -34,6 +35,7 @@ interface VentaAcopioForm {
   recibo: string;
   placa: string;
   nombreCliente: string;
+  nitCliente: string;
   cantidadM3: string;
   valorTotal: string;
   tipoTransaccion: TipoTransaccion;
@@ -46,6 +48,7 @@ const getEmptyForm = (): VentaAcopioForm => ({
   recibo: '',
   placa: '',
   nombreCliente: '',
+  nitCliente: '',
   cantidadM3: '',
   valorTotal: '',
   tipoTransaccion: 'Venta',
@@ -54,104 +57,417 @@ const getEmptyForm = (): VentaAcopioForm => ({
 
 const FUENTE_ACOPIO = 'Acopio';
 
+// ── Fila del formulario multi-venta ──────────────────────────────────────────
+interface FilaVentaProps {
+  index: number;
+  venta: VentaAcopioForm;
+  onChange: (index: number, campo: keyof VentaAcopioForm, valor: string | Date) => void;
+  onRemove: (index: number) => void;
+  canRemove: boolean;
+  clientesInfo: { nombre: string; nit: string }[];
+  onEstadoRecibo: (index: number, duplicado: boolean) => void;
+  reciboDuplicadoEnLote: boolean;
+  calendarOpen: boolean;
+  setCalendarOpen: (open: boolean) => void;
+  clientePopoverOpen: boolean;
+  setClientePopoverOpen: (open: boolean) => void;
+  ignorarId?: string | null;
+}
+
+const FilaVenta = ({
+  index, venta, onChange, onRemove, canRemove,
+  clientesInfo, onEstadoRecibo, reciboDuplicadoEnLote,
+  calendarOpen, setCalendarOpen, clientePopoverOpen, setClientePopoverOpen,
+  ignorarId,
+}: FilaVentaProps) => {
+  const { existente: reciboExistente, verificando } = useVerificarReciboEnFuente(
+    venta.recibo, FUENTE_ACOPIO, ignorarId
+  );
+  const reciboDuplicado = !!reciboExistente || reciboDuplicadoEnLote;
+
+  const clientesFiltrados = useMemo(() => {
+    if (!venta.nombreCliente) return clientesInfo.slice(0, 8);
+    const q = venta.nombreCliente.toLowerCase();
+    return clientesInfo.filter(c => c.nombre.toLowerCase().includes(q)).slice(0, 8);
+  }, [clientesInfo, venta.nombreCliente]);
+
+  // Informar al padre el estado del recibo
+  const prevDuplicado = reciboDuplicado;
+  useCallback(() => {
+    onEstadoRecibo(index, prevDuplicado);
+  }, [index, prevDuplicado, onEstadoRecibo])();
+
+  return (
+    <div className="rounded-lg border border-border bg-card/50 p-4 space-y-3">
+      {canRemove && (
+        <div className="flex justify-end">
+          <Button type="button" variant="ghost" size="sm" className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive" onClick={() => onRemove(index)}>
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {/* Fecha */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">Fecha *</Label>
+          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="w-full justify-start text-left font-normal text-sm h-9">
+                <CalendarIcon className="mr-2 h-3.5 w-3.5" />
+                {format(venta.fecha, 'PPP', { locale: es })}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={venta.fecha}
+                onSelect={d => { if (d) { onChange(index, 'fecha', d); setCalendarOpen(false); } }}
+                locale={es}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        {/* Tipo de arena */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">Tipo de arena *</Label>
+          <Select value={venta.silice} onValueChange={v => onChange(index, 'silice', v)}>
+            <SelectTrigger className="h-9 text-sm">
+              <SelectValue placeholder="Seleccionar tipo" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Silice A - Peña">Sílice A - Peña</SelectItem>
+              <SelectItem value="Silice B - Pozo">Sílice B - Pozo</SelectItem>
+              <SelectItem value="Silice C - Arena Fina">Sílice C - Arena Fina</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* N° Recibo */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">N° Recibo *</Label>
+          <div className="relative">
+            <Input
+              placeholder="001"
+              value={venta.recibo}
+              onChange={e => onChange(index, 'recibo', e.target.value)}
+              autoComplete="off"
+              className={cn('h-9 text-sm', reciboDuplicado && 'border-red-500 focus-visible:ring-red-500 pr-8')}
+            />
+            {verificando && <Loader2 className="absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+            {!verificando && reciboDuplicado && <AlertCircle className="absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-red-500" />}
+          </div>
+          {reciboDuplicadoEnLote && <p className="text-[11px] text-red-600">Repetido en este formulario.</p>}
+          {reciboExistente && !reciboDuplicadoEnLote && (
+            <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">
+              <span className="font-semibold">Recibo ya registrado.</span>{' '}
+              {new Date(reciboExistente.fecha + 'T00:00:00').toLocaleDateString('es-CO')} · {reciboExistente.placa}
+            </div>
+          )}
+        </div>
+
+        {/* Placa */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">Placa *</Label>
+          <Input
+            placeholder="SWR157"
+            value={venta.placa}
+            onChange={e => onChange(index, 'placa', formatearPlaca(e.target.value))}
+            className={cn('h-9 text-sm font-mono', venta.placa && !validarPlaca(venta.placa) && 'border-destructive')}
+          />
+        </div>
+
+        {/* Nombre cliente con autocompletado */}
+        <div className="space-y-1.5 relative">
+          <Label className="text-xs font-semibold">Nombre cliente</Label>
+          <Popover open={clientePopoverOpen && clientesFiltrados.length > 0} onOpenChange={setClientePopoverOpen}>
+            <PopoverTrigger asChild>
+              <Input
+                placeholder="Nombre del cliente"
+                value={venta.nombreCliente}
+                onChange={e => { onChange(index, 'nombreCliente', e.target.value); setClientePopoverOpen(true); }}
+                onFocus={() => setClientePopoverOpen(true)}
+                className="h-9 text-sm"
+              />
+            </PopoverTrigger>
+            {clientesFiltrados.length > 0 && (
+              <PopoverContent className="p-1 w-72" align="start" onOpenAutoFocus={e => e.preventDefault()}>
+                {clientesFiltrados.map(c => (
+                  <button
+                    key={c.nombre}
+                    type="button"
+                    className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-accent flex justify-between gap-2"
+                    onClick={() => {
+                      onChange(index, 'nombreCliente', c.nombre);
+                      onChange(index, 'nitCliente', c.nit);
+                      setClientePopoverOpen(false);
+                    }}
+                  >
+                    <span>{c.nombre}</span>
+                    {c.nit && <span className="text-xs text-muted-foreground font-mono">{c.nit}</span>}
+                  </button>
+                ))}
+              </PopoverContent>
+            )}
+          </Popover>
+        </div>
+
+        {/* NIT */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">NIT cliente</Label>
+          <Input
+            placeholder="900123456-1"
+            value={venta.nitCliente}
+            onChange={e => onChange(index, 'nitCliente', e.target.value)}
+            className="h-9 text-sm font-mono"
+          />
+        </div>
+
+        {/* Tipo transacción */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">Tipo de transacción</Label>
+          <Select value={venta.tipoTransaccion} onValueChange={v => onChange(index, 'tipoTransaccion', v)}>
+            <SelectTrigger className="h-9 text-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Venta">Venta</SelectItem>
+              <SelectItem value="Transferencia">Transferencia</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Banco (solo Transferencia) */}
+        {venta.tipoTransaccion === 'Transferencia' && (
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold">Banco</Label>
+            <Select value={venta.banco} onValueChange={v => onChange(index, 'banco', v)}>
+              <SelectTrigger className="h-9 text-sm">
+                <SelectValue placeholder="Seleccionar banco" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Bancolombia">Bancolombia</SelectItem>
+                <SelectItem value="Colpatria">Colpatria</SelectItem>
+                <SelectItem value="Davivienda">Davivienda</SelectItem>
+                <SelectItem value="Otro">Otro</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {/* Cantidad m³ */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">Cantidad m³ *</Label>
+          <Input
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="0.00"
+            value={venta.cantidadM3}
+            onChange={e => onChange(index, 'cantidadM3', e.target.value)}
+            className="h-9 text-sm"
+          />
+        </div>
+
+        {/* Valor total */}
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold">Valor total *</Label>
+          <MoneyInput
+            value={venta.valorTotal}
+            onChange={v => onChange(index, 'valorTotal', v)}
+            placeholder="$0"
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── Componente principal ──────────────────────────────────────────────────────
 const VentasAcopio = () => {
   const { data: ventas = [], isLoading, error } = useVentasEnAcopio();
   const createVenta = useCreateVentaAcopio();
   const updateVenta = useUpdateVentaAcopio();
   const deleteVenta = useDeleteVentaAcopio();
+  const { data: clientesInfo = [] } = useClientesInfo();
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<VentaAcopioForm>(getEmptyForm());
-  const [reciboDuplicado, setReciboDuplicado] = useState(false);
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [ventasEnCurso, setVentasEnCurso] = useState<VentaAcopioForm[]>([getEmptyForm()]);
+  const [recibosDuplicados, setRecibosDuplicados] = useState<Record<number, boolean>>({});
+  const [openCalendars, setOpenCalendars] = useState<boolean[]>([false]);
+  const [openClientePopovers, setOpenClientePopovers] = useState<boolean[]>([false]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [autocompletePlacaFocus, setAutocompletePlacaFocus] = useState(false);
 
-  const registrarEstadoRecibo = useCallback((_index: number, duplicado: boolean) => {
-    setReciboDuplicado(duplicado);
-  }, []);
-
-  const validar = (): boolean => {
-    if (!form.silice || !form.recibo || !form.placa || !form.cantidadM3 || !form.valorTotal) {
-      toast.error('Complete todos los campos requeridos');
-      return false;
-    }
-    if (!validarPlaca(form.placa)) {
-      toast.error('Placa incompleta. Debe ser 3 letras y 3 números, ej. SWR157.');
-      return false;
-    }
-    if (reciboDuplicado) {
-      toast.error('El N° de recibo ya está registrado. Corrija antes de guardar.');
-      return false;
-    }
-    return true;
+  const agregarFila = () => {
+    setVentasEnCurso(v => [...v, getEmptyForm()]);
+    setOpenCalendars(c => [...c, false]);
+    setOpenClientePopovers(p => [...p, false]);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!validar()) return;
+  const eliminarFila = (index: number) => {
+    if (ventasEnCurso.length <= 1) return;
+    setVentasEnCurso(v => v.filter((_, i) => i !== index));
+    setOpenCalendars(c => c.filter((_, i) => i !== index));
+    setOpenClientePopovers(p => p.filter((_, i) => i !== index));
+  };
 
-    const payload = {
-      fecha: format(form.fecha, 'yyyy-MM-dd'),
-      silice: form.silice,
-      recibo: form.recibo,
-      placa: form.placa.toUpperCase(),
-      nombre_cliente: form.nombreCliente || null,
-      cantidad_m3: parseFloat(form.cantidadM3),
-      valor_total: parseFloat(form.valorTotal),
-      tipo_transaccion: form.tipoTransaccion,
-      concepto: null,
-      banco: form.tipoTransaccion === 'Transferencia' ? (form.banco || null) : null,
-    };
+  const actualizarCampo = (index: number, campo: keyof VentaAcopioForm, valor: string | Date) => {
+    setVentasEnCurso(prev => {
+      const next = [...prev];
+      next[index] = { ...next[index], [campo]: valor };
+      // Limpiar banco si cambia a Venta
+      if (campo === 'tipoTransaccion' && valor === 'Venta') {
+        next[index].banco = '';
+      }
+      return next;
+    });
+  };
+
+  const registrarEstadoRecibo = useCallback((index: number, duplicado: boolean) => {
+    setRecibosDuplicados(prev => {
+      if (!!prev[index] === duplicado) return prev;
+      return { ...prev, [index]: duplicado };
+    });
+  }, []);
+
+  const recibosRepetidosEnLote = useMemo(() => {
+    const vistos = new Map<string, number>();
+    const repetidos = new Set<number>();
+    ventasEnCurso.forEach((v, i) => {
+      const r = v.recibo.trim();
+      if (!r) return;
+      if (vistos.has(r)) { repetidos.add(i); repetidos.add(vistos.get(r)!); }
+      else vistos.set(r, i);
+    });
+    return repetidos;
+  }, [ventasEnCurso]);
+
+  const hayRecibosDuplicados =
+    recibosRepetidosEnLote.size > 0 ||
+    ventasEnCurso.some((_, i) => recibosDuplicados[i]);
+
+  const validarFila = (v: VentaAcopioForm) =>
+    !!(v.silice && v.recibo && v.placa && validarPlaca(v.placa) && v.cantidadM3 && v.valorTotal);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (hayRecibosDuplicados) {
+      toast.error('Hay un N° de recibo ya registrado. Corríjalo antes de guardar.');
+      return;
+    }
+
+    const placasInvalidas = ventasEnCurso.filter(v => v.placa && !validarPlaca(v.placa));
+    if (placasInvalidas.length > 0) {
+      toast.error(`Placa incompleta (${placasInvalidas.map(v => v.placa).join(', ')}). Debe ser 3 letras y 3 números.`);
+      return;
+    }
 
     if (editingId) {
+      const v = ventasEnCurso[0];
+      if (!validarFila(v)) { toast.error('Complete todos los campos requeridos.'); return; }
       updateVenta.mutate(
-        { id: editingId, venta: payload },
+        {
+          id: editingId,
+          venta: {
+            fecha: format(v.fecha, 'yyyy-MM-dd'),
+            silice: v.silice,
+            recibo: v.recibo,
+            placa: v.placa.toUpperCase(),
+            nombre_cliente: v.nombreCliente || null,
+            nit_cliente: v.nitCliente || null,
+            cantidad_m3: parseFloat(v.cantidadM3),
+            valor_total: parseFloat(v.valorTotal),
+            tipo_transaccion: v.tipoTransaccion,
+            banco: v.tipoTransaccion === 'Transferencia' ? (v.banco || null) : null,
+            concepto: null,
+          },
+        },
         {
           onSuccess: () => {
-            setForm(getEmptyForm());
+            resetForm();
             setShowForm(false);
             setEditingId(null);
           },
         }
       );
-    } else {
-      createVenta.mutate(payload, {
-        onSuccess: () => {
-          setForm(getEmptyForm());
-          setShowForm(false);
-        },
-      });
+      return;
     }
+
+    const validas = ventasEnCurso.filter(validarFila);
+    if (validas.length === 0) { toast.error('Complete los campos requeridos en al menos una venta.'); return; }
+
+    const invalidas = ventasEnCurso.length - validas.length;
+    if (invalidas > 0) toast.warning(`${invalidas} venta(s) no serán registradas por datos incompletos.`);
+
+    const payload = validas.map(v => ({
+      fecha: format(v.fecha, 'yyyy-MM-dd'),
+      silice: v.silice,
+      recibo: v.recibo,
+      placa: v.placa.toUpperCase(),
+      nombre_cliente: v.nombreCliente || null,
+      nit_cliente: v.nitCliente || null,
+      cantidad_m3: parseFloat(v.cantidadM3),
+      valor_total: parseFloat(v.valorTotal),
+      tipo_transaccion: v.tipoTransaccion,
+      banco: v.tipoTransaccion === 'Transferencia' ? (v.banco || null) : null,
+      concepto: null,
+    }));
+
+    // Insertar en lote
+    const primeraMutacion = createVenta.mutateAsync(payload[0]);
+    const restantes = payload.slice(1);
+
+    try {
+      await primeraMutacion;
+      for (const item of restantes) {
+        await createVenta.mutateAsync(item);
+      }
+      resetForm();
+      setShowForm(false);
+    } catch {
+      // El hook ya muestra el toast de error
+    }
+  };
+
+  const resetForm = () => {
+    setVentasEnCurso([getEmptyForm()]);
+    setRecibosDuplicados({});
+    setOpenCalendars([false]);
+    setOpenClientePopovers([false]);
   };
 
   const handleEdit = (v: typeof ventas[0]) => {
     setEditingId(v.id);
-    setForm({
+    setVentasEnCurso([{
       fecha: new Date(v.fecha + 'T00:00:00'),
       silice: v.silice,
       recibo: v.recibo,
       placa: v.placa,
       nombreCliente: (v as any).nombre_cliente || '',
+      nitCliente: (v as any).nit_cliente || '',
       cantidadM3: v.cantidad_m3.toString(),
       valorTotal: v.valor_total.toString(),
       tipoTransaccion: ((v as any).tipo_transaccion || 'Venta') as TipoTransaccion,
       banco: (v as any).banco || '',
-    });
+    }]);
+    setOpenCalendars([false]);
+    setOpenClientePopovers([false]);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleCancel = () => {
-    setForm(getEmptyForm());
-    setShowForm(false);
-    setEditingId(null);
   };
 
   const handleDelete = (id: string) => {
     if (!window.confirm('¿Eliminar esta venta?')) return;
     deleteVenta.mutate(id);
+  };
+
+  const handleCancel = () => {
+    resetForm();
+    setShowForm(false);
+    setEditingId(null);
   };
 
   const filtered = ventas.filter(v =>
@@ -181,9 +497,7 @@ const VentasAcopio = () => {
           <Tag className="h-6 w-6 text-primary" />
           <h1 className="text-2xl font-bold font-display">Ventas en acopio</h1>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Registro de ventas realizadas desde el punto de acopio.
-        </p>
+        <p className="text-sm text-muted-foreground">Registro de ventas realizadas desde el punto de acopio.</p>
       </div>
 
       {/* Totales rápidos */}
@@ -204,154 +518,51 @@ const VentasAcopio = () => {
         </Card>
       </div>
 
-      {/* Formulario */}
+      {/* Formulario multi-venta */}
       {showForm && (
         <Card>
           <CardHeader className="pb-4">
-            <CardTitle>{editingId ? 'Editar venta' : 'Nueva venta en acopio'}</CardTitle>
+            <CardTitle>{editingId ? 'Editar venta' : 'Nuevas ventas en acopio'}</CardTitle>
             <CardDescription>Fuente: {FUENTE_ACOPIO} (automático)</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {/* Fecha */}
-                <div className="space-y-1.5">
-                  <Label>Fecha *</Label>
-                  <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        className={cn('w-full justify-start text-left font-normal', !form.fecha && 'text-muted-foreground')}
-                      >
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {form.fecha ? format(form.fecha, 'PPP', { locale: es }) : 'Seleccionar fecha'}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0">
-                      <Calendar
-                        mode="single"
-                        selected={form.fecha}
-                        onSelect={d => { if (d) { setForm(f => ({ ...f, fecha: d })); setCalendarOpen(false); } }}
-                        locale={es}
-                        initialFocus
-                      />
-                    </PopoverContent>
-                  </Popover>
-                </div>
+            <form onSubmit={handleSubmit} className="space-y-3">
+              {ventasEnCurso.map((venta, i) => (
+                <FilaVenta
+                  key={i}
+                  index={i}
+                  venta={venta}
+                  onChange={actualizarCampo}
+                  onRemove={eliminarFila}
+                  canRemove={ventasEnCurso.length > 1}
+                  clientesInfo={clientesInfo}
+                  onEstadoRecibo={registrarEstadoRecibo}
+                  reciboDuplicadoEnLote={recibosRepetidosEnLote.has(i)}
+                  calendarOpen={openCalendars[i] ?? false}
+                  setCalendarOpen={open => setOpenCalendars(c => { const n = [...c]; n[i] = open; return n; })}
+                  clientePopoverOpen={openClientePopovers[i] ?? false}
+                  setClientePopoverOpen={open => setOpenClientePopovers(p => { const n = [...p]; n[i] = open; return n; })}
+                  ignorarId={editingId}
+                />
+              ))}
 
-                {/* Sílice */}
-                <div className="space-y-1.5">
-                  <Label>Tipo de arena *</Label>
-                  <Select value={form.silice} onValueChange={v => setForm(f => ({ ...f, silice: v }))}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar tipo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Silice A - Peña">Sílice A - Peña</SelectItem>
-                      <SelectItem value="Silice B - Pozo">Sílice B - Pozo</SelectItem>
-                      <SelectItem value="Silice C - Arena Fina">Sílice C - Arena Fina</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* N° Recibo */}
-                <div className="space-y-1.5">
-                  <ReciboInput
-                    index={0}
-                    value={form.recibo}
-                    onChange={v => setForm(f => ({ ...f, recibo: v }))}
-                    ignorarId={editingId}
-                    onEstadoChange={registrarEstadoRecibo}
-                  />
-                </div>
-
-                {/* Placa */}
-                <div className="space-y-1.5">
-                  <Label>Placa *</Label>
-                  <Input
-                    placeholder="SWR157"
-                    value={form.placa}
-                    onFocus={() => setAutocompletePlacaFocus(true)}
-                    onBlur={() => setAutocompletePlacaFocus(false)}
-                    onChange={e => setForm(f => ({ ...f, placa: formatearPlaca(e.target.value) }))}
-                    className={cn(
-                      !autocompletePlacaFocus && form.placa && !validarPlaca(form.placa) && 'border-destructive'
-                    )}
-                  />
-                </div>
-
-                {/* Nombre cliente */}
-                <div className="space-y-1.5">
-                  <Label>Nombre cliente</Label>
-                  <Input
-                    placeholder="Nombre del cliente"
-                    value={form.nombreCliente}
-                    onChange={e => setForm(f => ({ ...f, nombreCliente: e.target.value }))}
-                  />
-                </div>
-
-                {/* Tipo transacción */}
-                <div className="space-y-1.5">
-                  <Label>Tipo de transacción</Label>
-                  <Select
-                    value={form.tipoTransaccion}
-                    onValueChange={v => setForm(f => ({ ...f, tipoTransaccion: v as TipoTransaccion }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Venta">Venta</SelectItem>
-                      <SelectItem value="Transferencia">Transferencia</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Banco (solo Transferencia) */}
-                {form.tipoTransaccion === 'Transferencia' && (
-                  <div className="space-y-1.5">
-                    <Label>Banco</Label>
-                    <Input
-                      placeholder="Nombre del banco"
-                      value={form.banco}
-                      onChange={e => setForm(f => ({ ...f, banco: e.target.value }))}
-                    />
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {!editingId && (
+                  <Button type="button" variant="outline" size="sm" onClick={agregarFila}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    Agregar otra venta
+                  </Button>
                 )}
-
-                {/* Cantidad m³ */}
-                <div className="space-y-1.5">
-                  <Label>Cantidad m³ *</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={form.cantidadM3}
-                    onChange={e => setForm(f => ({ ...f, cantidadM3: e.target.value }))}
-                  />
+                <div className="flex gap-2 ml-auto">
+                  <Button type="button" variant="outline" onClick={handleCancel}>
+                    <X className="h-4 w-4 mr-1" />
+                    Cancelar
+                  </Button>
+                  <Button type="submit" disabled={isSaving}>
+                    {isSaving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}
+                    {editingId ? 'Actualizar' : `Guardar${ventasEnCurso.length > 1 ? ` (${ventasEnCurso.length})` : ''}`}
+                  </Button>
                 </div>
-
-                {/* Valor total */}
-                <div className="space-y-1.5">
-                  <Label>Valor total *</Label>
-                  <MoneyInput
-                    value={form.valorTotal}
-                    onChange={v => setForm(f => ({ ...f, valorTotal: v }))}
-                    placeholder="$0"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 justify-end pt-2">
-                <Button type="button" variant="outline" onClick={handleCancel}>
-                  <X className="h-4 w-4 mr-1" />
-                  Cancelar
-                </Button>
-                <Button type="submit" disabled={isSaving}>
-                  {isSaving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}
-                  {editingId ? 'Actualizar' : 'Guardar'}
-                </Button>
               </div>
             </form>
           </CardContent>
@@ -386,9 +597,7 @@ const VentasAcopio = () => {
           </div>
 
           {isLoading ? (
-            <div className="space-y-2">
-              {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
-            </div>
+            <div className="space-y-2">{[...Array(4)].map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
           ) : filtered.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               {searchTerm ? 'No hay ventas que coincidan con la búsqueda.' : 'No hay ventas registradas en el acopio todavía.'}
@@ -403,6 +612,7 @@ const VentasAcopio = () => {
                     <TableHead>N° Recibo</TableHead>
                     <TableHead>Placa</TableHead>
                     <TableHead>Cliente</TableHead>
+                    <TableHead>NIT</TableHead>
                     <TableHead className="text-right">m³</TableHead>
                     <TableHead className="text-right">Valor</TableHead>
                     <TableHead>Tipo</TableHead>
@@ -417,11 +627,9 @@ const VentasAcopio = () => {
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className={
-                          v.silice.includes('A')
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : v.silice.includes('B')
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          v.silice.includes('A') ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : v.silice.includes('B') ? 'bg-purple-50 text-purple-700 border-purple-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
                         }>
                           {v.silice.replace('Silice A - ', '').replace('Silice B - ', '').replace('Silice C - ', '')}
                         </Badge>
@@ -431,17 +639,19 @@ const VentasAcopio = () => {
                       <TableCell className="text-sm text-muted-foreground max-w-28 truncate">
                         {(v as any).nombre_cliente || '—'}
                       </TableCell>
+                      <TableCell className="text-sm font-mono text-muted-foreground">
+                        {(v as any).nit_cliente || '—'}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">{Number(v.cantidad_m3).toLocaleString('es-CO')}</TableCell>
                       <TableCell className="text-right tabular-nums text-sm">
                         {Number(v.valor_total).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })}
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className={
-                          (v as any).tipo_transaccion === 'Transferencia'
-                            ? 'bg-green-50 text-green-700 border-green-200'
-                            : ''
+                          (v as any).tipo_transaccion === 'Transferencia' ? 'bg-green-50 text-green-700 border-green-200' : ''
                         }>
                           {(v as any).tipo_transaccion || 'Venta'}
+                          {(v as any).banco ? ` · ${(v as any).banco}` : ''}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
@@ -450,8 +660,7 @@ const VentasAcopio = () => {
                             <Edit className="h-3.5 w-3.5" />
                           </Button>
                           <Button
-                            size="sm"
-                            variant="ghost"
+                            size="sm" variant="ghost"
                             className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
                             disabled={deleteVenta.isPending}
                             onClick={() => handleDelete(v.id)}
