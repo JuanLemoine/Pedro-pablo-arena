@@ -471,7 +471,7 @@ const VentasAcopio = () => {
   };
 
   const exportarExcel = () => {
-    const datos = filtered.map(v => ({
+    const datos = filteredSinCruce.map(v => ({
       'Fecha': v.fecha,
       'Sílice': v.silice,
       'N° Recibo': v.recibo,
@@ -496,8 +496,10 @@ const VentasAcopio = () => {
     ((v as any).nombre_cliente || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const totalM3 = filtered.reduce((s, v) => s + Number(v.cantidad_m3), 0);
-  const totalValor = filtered.reduce((s, v) => s + Number(v.valor_total), 0);
+  const filteredSinCruce = filtered.filter(v => (v as any).tipo_transaccion !== 'Cruce de Arena');
+
+  const totalM3 = filteredSinCruce.reduce((s, v) => s + Number(v.cantidad_m3), 0);
+  const totalValor = filteredSinCruce.reduce((s, v) => s + Number(v.valor_total), 0);
 
   if (error) {
     return (

@@ -340,7 +340,7 @@ const Ventas = () => {
   ).size;
 
   const exportarExcel = () => {
-    const datos = filteredVentas.map(v => ({
+    const datos = ventasReales.map(v => ({
       'Fecha': v.fecha,
       'Sílice': v.silice,
       'N° Recibo': v.recibo,
