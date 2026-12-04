@@ -222,6 +222,8 @@ export const useDashboardResumen = (filtros: DashboardFiltros) => {
 
       ventasData?.forEach(v => {
         const tipo = (v as any).tipo_transaccion || 'Venta';
+        // Los cruces de arena son movimientos internos, no ventas reales
+        if (tipo === 'Cruce de Arena') return;
         const sil = v.silice;
         const fuente = (v as any).fuente || 'Sin fuente';
         const m3 = Number(v.cantidad_m3);
@@ -425,11 +427,13 @@ export const useDashboardResumen = (filtros: DashboardFiltros) => {
       // Agrupar por placa (identificador único del cliente)
       const clienteMap = new Map<string, ResumenCliente>();
       clientesData?.forEach(v => {
+        const tipo = (v as any).tipo_transaccion || 'Venta';
+        // Los cruces de arena no son ventas reales: no cuentan en el historial de clientes
+        if (tipo === 'Cruce de Arena') return;
         const placa = v.placa;
         const nombre = (v as any).nombre_cliente as string | null;
         const m3 = Number(v.cantidad_m3);
         const val = Number(v.valor_total);
-        const tipo = (v as any).tipo_transaccion || 'Venta';
         const consumo = esConsumoAnticipo(v as any);
 
         const prev = clienteMap.get(placa) || {

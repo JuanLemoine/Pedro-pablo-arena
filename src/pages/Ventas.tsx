@@ -323,18 +323,20 @@ const Ventas = () => {
    * Totales de lo filtrado. El valor deja por fuera los consumos de anticipo,
    * que no son ingreso nuevo: ese dinero ya se cobró cuando entró el anticipo.
    * Los m³ a clientes suman la yapa de 1 m³ por despacho.
+   * Los "Cruce de Arena" son movimientos internos y no cuentan en los totales.
    */
-  const m3Facturados = filteredVentas.reduce((s, v) => s + Number(v.cantidad_m3), 0);
-  const m3AClientes = m3Facturados + filteredVentas.length;
-  const extra = (v: unknown) => v as { descuenta_anticipo?: boolean | null; nombre_cliente?: string | null };
-  const consumoAnticipo = filteredVentas.reduce(
+  const extra = (v: unknown) => v as { descuenta_anticipo?: boolean | null; nombre_cliente?: string | null; tipo_transaccion?: string | null };
+  const ventasReales = filteredVentas.filter(v => extra(v).tipo_transaccion !== 'Cruce de Arena');
+  const m3Facturados = ventasReales.reduce((s, v) => s + Number(v.cantidad_m3), 0);
+  const m3AClientes = m3Facturados + ventasReales.length;
+  const consumoAnticipo = ventasReales.reduce(
     (s, v) => s + (extra(v).descuenta_anticipo ? Number(v.valor_total) : 0), 0
   );
-  const valorCobrado = filteredVentas.reduce(
+  const valorCobrado = ventasReales.reduce(
     (s, v) => s + (extra(v).descuenta_anticipo ? 0 : Number(v.valor_total)), 0
   );
   const clientesDistintos = new Set(
-    filteredVentas.map(v => (extra(v).nombre_cliente || v.placa || '').toUpperCase())
+    ventasReales.map(v => (extra(v).nombre_cliente || v.placa || '').toUpperCase())
   ).size;
 
   const exportarExcel = () => {
