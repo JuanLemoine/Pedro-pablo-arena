@@ -592,13 +592,14 @@ export const calcularMetricasPeriodo = (
   // ── Ventas ──────────────────────────────────────────────────────────────
   let m3Facturados = 0;
   let ingresoVentas = 0;
-  const ventasFacturables = ventas.filter(v => v.tipo_transaccion !== 'Donación');
+  const ventasSinCruce = ventas.filter(v => v.tipo_transaccion !== 'Cruce de Arena');
+  const ventasFacturables = ventasSinCruce.filter(v => v.tipo_transaccion !== 'Donación');
   const clienteMap = new Map<string, ClienteInforme>();
   const m3EntregadoVentasPorSilice = new Map<string, number>();
   const ingresoPorSilice = new Map<string, number>();
   const preciosPorSilice = new Map<string, number[]>();
 
-  ventas.forEach(v => {
+  ventasSinCruce.forEach(v => {
     const m3 = Number(v.cantidad_m3) || 0;
     const valor = Number(v.valor_total) || 0;
     const aporta = generaIngreso(v);
@@ -612,7 +613,7 @@ export const calcularMetricasPeriodo = (
     );
     if (aporta) ingresoPorSilice.set(v.silice, (ingresoPorSilice.get(v.silice) || 0) + valor);
 
-    if (v.tipo_transaccion !== 'Donación' && m3 > 0) {
+    if (v.tipo_transaccion !== 'Donación' && v.tipo_transaccion !== 'Cruce de Arena' && m3 > 0) {
       if (!preciosPorSilice.has(v.silice)) preciosPorSilice.set(v.silice, []);
       preciosPorSilice.get(v.silice)!.push(valor / m3);
     }
@@ -638,7 +639,7 @@ export const calcularMetricasPeriodo = (
     clienteMap.set(clave, c);
   });
 
-  const ventasRegistros = ventas.length;
+  const ventasRegistros = ventasSinCruce.length;
   /** Lo que salió hacia clientes: lo facturado más 1 m³ de yapa por despacho. */
   const m3EntregadoVentas = m3Facturados + ventasRegistros;
   const m3Yapa = ventasRegistros; // 1 m³ regalado por venta

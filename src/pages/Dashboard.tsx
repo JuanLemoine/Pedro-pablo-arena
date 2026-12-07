@@ -136,9 +136,10 @@ const Dashboard = () => {
         fetchAnticiposPorNIT(),
       ]);
 
-      // Excluir Donación y banco='Crédito' (no facturado)
+      // Excluir Donación, banco='Crédito' y Cruce de Arena (no facturado)
       const facturadas = (data || []).filter(v => {
         if ((v as any).tipo_transaccion === 'Donación') return false;
+        if ((v as any).tipo_transaccion === 'Cruce de Arena') return false;
         if ((v as any).banco === 'Crédito') return false;
         return true;
       });
