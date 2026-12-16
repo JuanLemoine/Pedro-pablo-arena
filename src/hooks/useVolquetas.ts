@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { getPlacasDisponibles } from '@/lib/volquetas';
 import { validarPlaca } from '@/lib/placas';
@@ -13,12 +13,50 @@ export const useVolquetas = () => {
         .select('*')
         .eq('activa', true)
         .order('placa', { ascending: true });
-      
-      if (error) {
-        throw new Error(error.message);
-      }
+
+      if (error) throw new Error(error.message);
       return data || [];
     }
+  });
+};
+
+export const useTodasVolquetas = () => {
+  return useQuery({
+    queryKey: ['volquetas', 'todas'],
+    queryFn: async (): Promise<Volqueta[]> => {
+      const { data, error } = await supabase
+        .from('volquetas')
+        .select('*')
+        .order('placa', { ascending: true });
+      if (error) throw new Error(error.message);
+      return data || [];
+    }
+  });
+};
+
+export const useAgregarVolqueta = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (placa: string) => {
+      const { error } = await supabase.from('volquetas').insert({ placa });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['volquetas'] });
+    },
+  });
+};
+
+export const useToggleVolqueta = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, activa }: { id: string; activa: boolean }) => {
+      const { error } = await supabase.from('volquetas').update({ activa }).eq('id', id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['volquetas'] });
+    },
   });
 };
 

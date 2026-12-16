@@ -43,6 +43,8 @@ export const CAPACIDAD_VOLQUETAS: Record<string, number> = {
   'GLB661': 7,
   'SAF338': 7,
   'JJG357': 7,
+  'OWH812': 7,
+  'GUE826': 7,
 };
 
 export const CAPACIDAD_DEFAULT = 7;

@@ -16,6 +16,7 @@ import {
   Wallet,
   PackageCheck,
   Tag,
+  Truck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -30,6 +31,7 @@ const navigation = [
   { name: 'Movimientos', href: '/movimientos', icon: ArrowLeftRight },
   { name: 'Tiempos', href: '/tiempos', icon: Timer },
   { name: 'Simulador', href: '/simulador', icon: Calculator },
+  { name: 'Volquetas', href: '/volquetas', icon: Truck },
 ];
 
 const Sidebar = () => {
