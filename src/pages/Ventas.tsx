@@ -340,20 +340,23 @@ const Ventas = () => {
   ).size;
 
   const exportarExcel = () => {
-    const datos = ventasReales.map(v => ({
-      'Fecha': v.fecha,
-      'Sílice': v.silice,
-      'N° Recibo': v.recibo,
-      'Placa': v.placa,
-      'Cliente': (v as any).nombre_cliente || '',
-      'NIT': (v as any).nit_cliente || '',
-      'Banco': (v as any).banco || '',
-      'Cantidad m³': v.cantidad_m3,
-      'Valor Total': v.valor_total,
-      'Fuente': v.fuente,
-      'Tipo': (v as any).tipo_transaccion || 'Venta',
-      'Concepto': v.concepto || '',
-    }));
+    const datos = filteredVentas.map(v => {
+      const esCruce = extra(v).tipo_transaccion === 'Cruce de Arena';
+      return {
+        'Fecha': v.fecha,
+        'Sílice': v.silice,
+        'N° Recibo': v.recibo,
+        'Placa': v.placa,
+        'Cliente': (v as any).nombre_cliente || '',
+        'NIT': (v as any).nit_cliente || '',
+        'Banco': (v as any).banco || '',
+        'Cantidad m³': v.cantidad_m3,
+        'Valor Total': esCruce ? 0 : v.valor_total,
+        'Fuente': v.fuente,
+        'Tipo': (v as any).tipo_transaccion || 'Venta',
+        'Concepto': v.concepto || '',
+      };
+    });
     const ws = XLSX.utils.json_to_sheet(datos);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Ventas');
